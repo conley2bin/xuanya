@@ -1,0 +1,159 @@
+workspace_height_intervals:
+  - height_range: [-0.40, -0.37]
+    polar_radius: 0.16
+    angle_range: [-3.14159, 3.14159]
+  
+  - height_range: [-0.37, -0.34]
+    polar_radius: 0.26
+    angle_range: [-3.14159, 3.14159]
+  
+  - height_range: [-0.34, -0.31]
+    polar_radius: 0.32
+    angle_range: [-3.14159, 3.14159]
+  
+  - height_range: [-0.31, -0.28]
+    polar_radius: 0.38
+    angle_range: [-3.14159, 3.14159]
+  
+  - height_range: [-0.28, -0.25]
+    polar_radius: 0.38
+    angle_range: [-3.14159, 3.14159]
+  
+  - height_range: [-0.25, -0.22]
+    polar_radius: 0.42
+    angle_range: [-3.14159, 3.14159]
+  
+  - height_range: [-0.22, -0.19]
+    polar_radius: 0.42
+    angle_range: [-3.14159, 3.14159]
+  
+  - height_range: [-0.19, -0.16]
+    polar_radius: 0.45
+    angle_range: [-3.14159, 3.14159]
+  
+  - height_range: [-0.16, -0.13]
+    polar_radius: 0.47
+    angle_range: [-3.14159, 3.14159]
+  
+  - height_range: [-0.13, -0.10]
+    polar_radius: 0.49
+    angle_range: [-3.14159, 3.14159]
+  
+  - height_range: [-0.10, -0.07]
+    polar_radius: 0.51
+    angle_range: [-3.14159, 3.14159]
+  
+  - height_range: [-0.07, -0.04]
+    polar_radius: 0.52
+    angle_range: [-3.14159, 3.14159]
+  
+  - height_range: [-0.04, -0.01]
+    polar_radius: 0.54
+    angle_range: [-3.14159, 3.14159]
+  
+  - height_range: [-0.01, 0.02]
+    polar_radius: 0.54
+    angle_range: [-3.14159, 3.14159]
+  
+  - height_range: [0.02, 0.05]
+    polar_radius: 0.56
+    angle_range: [-3.14159, 3.14159]
+  
+  - height_range: [0.05, 0.08]
+    polar_radius: 0.55
+    angle_range: [-3.14159, 3.14159]
+  
+  - height_range: [0.08, 0.11]
+    polar_radius: 0.56
+    angle_range: [-3.14159, 3.14159]
+  
+  - height_range: [0.11, 0.14]
+    polar_radius: 0.56
+    angle_range: [-3.14159, 3.14159]
+  
+  - height_range: [0.14, 0.17]
+    polar_radius: 0.56
+    angle_range: [-3.14159, 3.14159]
+  
+  - height_range: [0.17, 0.20]
+    polar_radius: 0.56
+    angle_range: [-3.14159, 3.14159]
+  
+  - height_range: [0.20, 0.23]
+    polar_radius: 0.56
+    angle_range: [-3.14159, 3.14159]
+  
+  - height_range: [0.23, 0.26]
+    polar_radius: 0.56
+    angle_range: [-3.14159, 3.14159]
+  
+  - height_range: [0.26, 0.29]
+    polar_radius: 0.55
+    angle_range: [-3.14159, 3.14159]
+  
+  - height_range: [0.29, 0.32]
+    polar_radius: 0.56
+    angle_range: [-3.14159, 3.14159]
+  
+  - height_range: [0.32, 0.35]
+    polar_radius: 0.54
+    angle_range: [-3.14159, 3.14159]
+  
+  - height_range: [0.35, 0.38]
+    polar_radius: 0.54
+    angle_range: [-3.14159, 3.14159]
+  
+  - height_range: [0.38, 0.41]
+    polar_radius: 0.52
+    angle_range: [-3.14159, 3.14159]
+  
+  - height_range: [0.41, 0.44]
+    polar_radius: 0.50
+    angle_range: [-3.14159, 3.14159]
+  
+  - height_range: [0.44, 0.47]
+    polar_radius: 0.49
+    angle_range: [-3.14159, 3.14159]
+  
+  - height_range: [0.47, 0.50]
+    polar_radius: 0.47
+    angle_range: [-3.14159, 3.14159]
+  
+  - height_range: [0.50, 0.53]
+    polar_radius: 0.45
+    angle_range: [-3.14159, 3.14159]
+  
+  - height_range: [0.53, 0.56]
+    polar_radius: 0.42
+    angle_range: [-3.14159, 3.14159]
+  
+  - height_range: [0.56, 0.59]
+    polar_radius: 0.41
+    angle_range: [-3.14159, 3.14159]
+  
+  - height_range: [0.59, 0.62]
+    polar_radius: 0.37
+    angle_range: [-3.14159, 3.14159]
+  
+  - height_range: [0.62, 0.65]
+    polar_radius: 0.36
+    angle_range: [-3.14159, 3.14159]
+  
+  - height_range: [0.65, 0.68]
+    polar_radius: 0.30
+    angle_range: [-3.14159, 3.14159]
+  
+  - height_range: [0.68, 0.71]
+    polar_radius: 0.23
+    angle_range: [-3.14159, 3.14159]
+
+# 工作空间配置说明
+workspace_config:
+  description: "Alicia Duo机械臂工作空间高度区间配置"
+  height_unit: "m"
+  radius_unit: "m"
+  angle_unit: "radian"
+  safety_margin: 0.04  # 极坐标半径安全裕度，极坐标半径polar_radius已经减过了
+  total_height_range: [-0.40, 0.71]
+  max_polar_radius: 0.56
+  pi_value: 3.14159
