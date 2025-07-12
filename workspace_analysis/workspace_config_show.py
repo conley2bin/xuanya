@@ -442,8 +442,8 @@ def main():
     # 获取脚本所在目录
     script_dir = os.path.dirname(os.path.abspath(__file__))
     
-    # 配置文件路径（与脚本在同一目录）
-    config_file = os.path.join(script_dir, 'worksapce_config.yaml')
+    # 配置文件路径
+    config_file = os.path.abspath(os.path.join(script_dir, '../config/worksapce_config.yaml'))
     
     # 检查配置文件是否存在
     if not os.path.exists(config_file):
