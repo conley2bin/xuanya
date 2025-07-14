@@ -49,7 +49,9 @@ class GraspableChassisStop(Node):
         # 时间戳超时阈值
         self.timestamp_timeout = self.grasp_config.get("timestamp_timeout", 2)
         # 没有抓取对象时的超时时间
-        self.no_grasp_objects_timeout = self.grasp_config.get("no_grasp_objects_timeout", 1.5)
+        self.no_grasp_objects_timeout = self.grasp_config.get(
+            "no_grasp_objects_timeout", 1.5
+        )
 
         # 当前检测到的有效对象信息
         self.current_valid_objects = {}
@@ -74,7 +76,7 @@ class GraspableChassisStop(Node):
 
         # ROS订阅者和发布者
         self.object_subscriber = self.create_subscription(
-            String, "chassis/grasp_object", self.object_callback, qos_profile
+            String, "camera/target_object", self.object_callback, qos_profile
         )
 
         self.stop_publisher = self.create_publisher(
@@ -82,13 +84,11 @@ class GraspableChassisStop(Node):
         )
 
         # 创建定时器，50Hz发布频率
-        self.timer = self.create_timer(1/50, self.publish_stop_signal)
+        self.timer = self.create_timer(1 / 50, self.publish_stop_signal)
 
         self.get_logger().info("机械臂工作空间监控器已启动")
         self.get_logger().info(f"监控对象: {self.grasp_objects}")
-        self.get_logger().info(
-            f"工作空间配置: {len(self.workspace_config.get('workspace_height_intervals', []))} 个高度区间"
-        )
+        self.get_logger().info(f"工作空间配置: {len(self.workspace_config.get('workspace_height_intervals', []))} 个高度区间")
         self.get_logger().info(f"时间戳超时阈值: {self.timestamp_timeout} 秒")
         self.get_logger().info(f"没有抓取对象超时阈值: {self.no_grasp_objects_timeout} 秒")
 
@@ -178,7 +178,7 @@ class GraspableChassisStop(Node):
                                         "timestamp": timestamp,
                                         "time_diff": time_diff,
                                     }
-                                    has_valid_grasp_objects = True  # 标记有有效的抓取对象
+                                    has_valid_grasp_objects = True
                                     self.get_logger().debug(
                                         f"更新对象 {obj_name}: {position[:3]}, 时间差: {time_diff:.3f}s"
                                     )
@@ -276,32 +276,34 @@ class GraspableChassisStop(Node):
 
                 # 输出当前工作空间状态
                 if objects_in_workspace:
-                    self.get_logger().info(f"对象进入工作空间: {current_objects_in_workspace_list}")
+                    self.get_logger().info(
+                        f"对象进入工作空间: {current_objects_in_workspace_list}"
+                    )
                 else:
                     self.get_logger().info("所有对象已离开工作空间")
 
     def should_publish_stop_signal(self):
         """
         判断是否应该发布停止信号
-        
+
         Returns:
             bool: 是否应该发布停止信号
         """
         current_time = time.time()
-        
+
         # 检查工作空间状态
         with self.workspace_status_lock:
             if self.objects_in_workspace:
                 # 有对象在工作空间内，发送停止信号
                 return True
-        
+
         # 检查没有抓取对象的时间
         with self.no_grasp_objects_timer_lock:
             no_grasp_duration = current_time - self.last_grasp_object_time
             if no_grasp_duration > self.no_grasp_objects_timeout:
                 # 没有抓取对象超过超时时间，发送不停止信号
                 return False
-        
+
         # 其他情况，根据工作空间状态决定
         with self.workspace_status_lock:
             return self.objects_in_workspace
@@ -309,19 +311,23 @@ class GraspableChassisStop(Node):
     def publish_stop_signal(self):
         """发布停止信号"""
         current_time = time.time()
-        
+
         # 检查没有抓取对象的持续时间
         with self.no_grasp_objects_timer_lock:
             no_grasp_duration = current_time - self.last_grasp_object_time
-            no_grasp_timeout_exceeded = no_grasp_duration > self.no_grasp_objects_timeout
-        
+            no_grasp_timeout_exceeded = (
+                no_grasp_duration > self.no_grasp_objects_timeout
+            )
+
         # 创建并发布消息
         stop_msg = Bool()
-        
+
         if no_grasp_timeout_exceeded:
             # 没有抓取对象超时，强制发布False
             stop_msg.data = False
-            self.get_logger().info(f"没有抓取对象超时({no_grasp_duration:.3f}s > {self.no_grasp_objects_timeout}s)，发布停止信号: False")
+            self.get_logger().info(
+                f"没有抓取对象超时({no_grasp_duration:.3f}s > {self.no_grasp_objects_timeout}s)，发布停止信号: False"
+            )
         else:
             # 正常情况，根据工作空间状态发布
             with self.workspace_status_lock:

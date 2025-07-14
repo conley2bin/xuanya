@@ -22,7 +22,7 @@ class GraspObjectPublisher(Node):
 
         # 创建发布者
         self.publisher = self.create_publisher(
-            String, "chassis/grasp_object", qos_profile
+            String, "camera/target_object", qos_profile
         )
 
         # 创建定时器
@@ -30,10 +30,10 @@ class GraspObjectPublisher(Node):
 
         # 预定义的抓取对象位置
         self.grasp_objects_data = {
-            "Red": {"position": [0.3, 0.0, 0.2]},
+            "Red": {"position": [0.3, 0.0, 0.1]},
             # "Orange": {"position": [0.8, 0.2, 0.2]},
-            # "Yellow": {"position": [-0.2, -0.3, 0.0]},
-            # "Green": {"position": [-0.4, -0.5, 0.4]},
+            # "Yellow": {"position": [-0.05, -0.1, 0.1]},
+            # "Green": {"position": [-0.2, -0.2, 0.1]},
             # "Blue": {"position": [0.1, -0.1, 0.2]},
             # "Purple": {"position": [-0.1, 0.3, 0.15]},
         }
