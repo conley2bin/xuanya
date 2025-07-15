@@ -126,7 +126,12 @@ class AutoGraspSystem(Node):
             self.position_stability_time = self.grasp_config.get(
                 "object_position_stability_required_time", 1.0
             )
-            self.timestamp_timeout = self.grasp_config.get("timestamp_timeout", 2.0)
+            self.timestamp_timeout = self.grasp_config.get(
+                "timestamp_timeout", 2.0
+            )
+            self.pregrasp_height = self.grasp_config.get(
+                "pregrasp_height", 0.1
+            )
             self.wait_chassis_stop_time = self.grasp_config.get(
                 "wait_for_graspable_chassis_stop_time", 2.0
             )
@@ -141,57 +146,6 @@ class AutoGraspSystem(Node):
         except Exception as e:
             self.get_logger().error(f"加载抓取对象配置失败: {e}")
             sys.exit(1)
-
-    def set_joint_angles_with_retry(
-        self, target_angles, max_retries=3, timeout=3.0, context=""
-    ):
-        """
-        设置关节角度，支持重试机制
-
-        Args:
-            target_angles: 目标关节角度列表
-            max_retries: 最大重试次数，默认3次
-            timeout: 每次尝试的超时时间，默认3.0秒
-            context: 上下文信息，用于日志记录
-
-        Returns:
-            bool: 成功返回True，失败返回False
-        """
-        for attempt in range(max_retries):
-            # 检查是否需要关闭
-            if self.shutdown_flag:
-                self.get_logger().info(f"{context}被中断，系统正在关闭")
-                return False
-
-            try:
-                success = self.arm_controller.set_joint_angles(
-                    target_angles, wait_for_completion=True, timeout=timeout
-                )
-
-                if success:
-                    return True
-                else:
-                    self.get_logger().warn(f"{context}失败，第{attempt + 1}次尝试")
-                    if attempt < max_retries - 1:  # 不是最后一次尝试
-                        time.sleep(0.1)
-
-            except Exception as e:
-                self.get_logger().warn(f"{context}异常: {e}，第{attempt + 1}次尝试")
-                if attempt < max_retries - 1:  # 不是最后一次尝试
-                    time.sleep(0.1)
-
-        self.get_logger().error(f"{context}失败，已尝试{max_retries}次")
-        return False
-
-    def chassis_stop_callback(self, msg):
-        """处理底盘停止信号"""
-        with self.chassis_stop_lock:
-            self.chassis_stop_signal = msg.data
-
-        if msg.data:
-            self.get_logger().info("收到底盘停止信号 (True) - 允许开始抓取")
-        else:
-            self.get_logger().info("收到底盘停止信号 (False) - 暂停抓取")
 
     def object_callback(self, msg):
         """处理抓取对象消息"""
@@ -375,6 +329,7 @@ class AutoGraspSystem(Node):
                             break
 
                     if target_obj_name is None:
+                        self.get_logger().info("没有可抓取的对象，等待中...")
                         time.sleep(0.1)
                         continue
 
@@ -404,9 +359,10 @@ class AutoGraspSystem(Node):
             if self.shutdown_flag:
                 return False
 
-            self.arm_controller.set_gripper(
-                0 * self.arm_controller.DEG_TO_RAD, wait_for_completion=True
-            )  # 确保夹爪松开
+            if not self.set_gripper_with_retry(
+                0 * self.arm_controller.DEG_TO_RAD, context="确保夹爪松开"
+            ):
+                return False
             if not self.move_to_default_pose():
                 return False
 
@@ -418,7 +374,7 @@ class AutoGraspSystem(Node):
             pre_grasp_position = [
                 obj_position[0],
                 obj_position[1],
-                obj_position[2] + 0.1,
+                obj_position[2] + self.pregrasp_height,
             ]
             if not self.move_to_grasp_pose(pre_grasp_position, is_pre_grasp=True):
                 return False
@@ -436,10 +392,10 @@ class AutoGraspSystem(Node):
             if self.shutdown_flag:
                 return False
 
-            self.arm_controller.set_gripper(
-                100 * self.arm_controller.DEG_TO_RAD, wait_for_completion=True
-            )
-            time.sleep(0.5)
+            if not self.set_gripper_with_retry(
+                100 * self.arm_controller.DEG_TO_RAD, context="夹爪夹紧"
+            ):
+                return False
 
             # 5. 再次进入预抓取姿态
             self.get_logger().info("5. 再次进入预抓取姿态")
@@ -462,7 +418,9 @@ class AutoGraspSystem(Node):
             if self.shutdown_flag:
                 return False
 
-            if not self.move_to_release_pose():
+            if not self.set_joint_angles_with_retry(
+                self.release_joint_rad, context="进入释放位姿"
+            ):
                 return False
 
             # 8. 夹爪松开
@@ -470,12 +428,10 @@ class AutoGraspSystem(Node):
             if self.shutdown_flag:
                 return False
 
-            self.arm_controller.set_gripper(
-                0 * self.arm_controller.DEG_TO_RAD, wait_for_completion=True
-            )
-            time.sleep(0.5)
-
-            return True
+            if not self.set_gripper_with_retry(
+                0 * self.arm_controller.DEG_TO_RAD, context="夹爪松开"
+            ):
+                return False
 
         except Exception as e:
             self.get_logger().error(f"抓取过程中发生错误: {e}")
@@ -491,9 +447,6 @@ class AutoGraspSystem(Node):
 
             # 逆序移动关节
             for i in range(5, -1, -1):  # 从joint6到joint1
-                if self.shutdown_flag:
-                    return False
-
                 target_angles = current_angles.copy()
                 target_angles[i] = self.default_joint_rad[i]
 
@@ -510,35 +463,6 @@ class AutoGraspSystem(Node):
             self.get_logger().error(f"移动到默认位姿时发生错误: {e}")
             return False
 
-    def move_to_release_pose(self):
-        """移动到释放位姿（逆序：joint6→joint5→...→joint1）"""
-        try:
-            current_angles = self.arm_controller.read_joint_angles()
-            if current_angles is None:
-                self.get_logger().error("无法读取当前关节角度")
-                return False
-
-            # 逆序移动关节
-            for i in range(5, -1, -1):  # 从joint6到joint1
-                if self.shutdown_flag:
-                    return False
-
-                target_angles = current_angles.copy()
-                target_angles[i] = self.release_joint_rad[i]
-
-                if not self.set_joint_angles_with_retry(
-                    target_angles, context=f"移动关节{i}到释放位置"
-                ):
-                    return False
-
-                current_angles = target_angles
-
-            return True
-
-        except Exception as e:
-            self.get_logger().error(f"移动到释放位姿时发生错误: {e}")
-            return False
-
     def move_to_grasp_pose(self, target_position, is_pre_grasp=False):
         """移动到抓取姿态"""
         try:
@@ -547,9 +471,6 @@ class AutoGraspSystem(Node):
 
             # 尝试不同的pitch角度，从90度开始降低
             for pitch_deg in range(90, -1, -5):  # 90°, 85°, 80°, ..., 0°
-                if self.shutdown_flag:
-                    return False
-
                 pitch = math.radians(pitch_deg)
                 roll = 0.0  # 翻滚角为0
 
@@ -575,7 +496,6 @@ class AutoGraspSystem(Node):
                     if self.set_joint_angles_with_retry(
                         target_angles, context=f"执行{pose_type}运动"
                     ):
-                        time.sleep(0.5)
                         return True
                     else:
                         self.get_logger().warn(
@@ -591,6 +511,83 @@ class AutoGraspSystem(Node):
         except Exception as e:
             self.get_logger().error(f"移动到抓取姿态时发生错误: {e}")
             return False
+
+    def set_joint_angles_with_retry(
+        self, target_angles, max_retries=5, timeout=3.0, context=""
+    ):
+        """
+        设置关节角度，支持重试机制
+
+        Args:
+            target_angles: 目标关节角度列表
+            max_retries: 最大重试次数，默认5次
+            timeout: 每次尝试的超时时间，默认3.0秒
+            context: 上下文信息，用于日志记录
+
+        Returns:
+            bool: 成功返回True，失败返回False
+        """
+        for attempt in range(max_retries):
+            try:
+                success = self.arm_controller.set_joint_angles(
+                    target_angles, wait_for_completion=True, timeout=timeout
+                )
+
+                if success:
+                    return True
+                else:
+                    self.get_logger().warn(f"{context}失败，第{attempt + 1}次尝试")
+                    if attempt < max_retries - 1:  # 不是最后一次尝试
+                        time.sleep(0.1)
+
+            except Exception as e:
+                self.get_logger().warn(f"{context}异常: {e}，第{attempt + 1}次尝试")
+                if attempt < max_retries - 1:  # 不是最后一次尝试
+                    time.sleep(0.1)
+
+        self.get_logger().error(f"{context}失败，已尝试{max_retries}次")
+        return False
+
+    def set_gripper_with_retry(
+        self, gripper_angle, max_retries=5, timeout=3.0, context=""
+    ):
+        """
+        设置夹爪角度，支持重试机制
+
+        Args:
+            gripper_angle: 目标夹爪角度
+            max_retries: 最大重试次数，默认5次
+            timeout: 每次尝试的超时时间，默认3.0秒
+            context: 上下文信息，用于日志记录
+
+        Returns:
+            bool: 成功返回True，失败返回False
+        """
+        for attempt in range(max_retries):
+            try:
+                success = self.arm_controller.set_gripper(
+                    gripper_angle, wait_for_completion=True, timeout=timeout
+                )
+
+                if success:
+                    return True
+                else:
+                    self.get_logger().warn(f"{context}失败，第{attempt + 1}次尝试")
+                    if attempt < max_retries - 1:  # 不是最后一次尝试
+                        time.sleep(0.1)
+
+            except Exception as e:
+                self.get_logger().warn(f"{context}异常: {e}，第{attempt + 1}次尝试")
+                if attempt < max_retries - 1:  # 不是最后一次尝试
+                    time.sleep(0.1)
+
+        self.get_logger().error(f"{context}失败，已尝试{max_retries}次")
+        return False
+
+    def chassis_stop_callback(self, msg):
+        """处理底盘停止信号"""
+        with self.chassis_stop_lock:
+            self.chassis_stop_signal = msg.data
 
     def euler_to_quaternion(self, roll, pitch, yaw):
         """将欧拉角转换为四元数 [x, y, z, w]"""
@@ -617,15 +614,26 @@ class AutoGraspSystem(Node):
         # 设置关闭标志，立即停止所有任务
         self.shutdown_flag = True
 
-        # 立即停止机械臂并回到安全位置
+        # 立即停止机械臂并确保夹爪松开
         try:
-            self.get_logger().info("紧急停止：直接回到默认位置")
-            self.arm_controller.set_gripper(
-                0 * self.arm_controller.DEG_TO_RAD, wait_for_completion=True
-            )
-            self.move_to_default_pose()
+            self.get_logger().info("紧急停止：确保夹爪松开")
+            
+            # 检查机械臂是否连接
+            if hasattr(self.arm_controller, 'serial_comm') and self.arm_controller.serial_comm:
+                # 只松开夹爪
+                self.get_logger().info("松开夹爪...")
+                if not self.set_gripper_with_retry(
+                    0 * self.arm_controller.DEG_TO_RAD, context="紧急停止松开夹爪"
+                ):
+                    self.get_logger().warn("松开夹爪失败，但继续执行关闭流程")
+                else:
+                    self.get_logger().info("夹爪已松开")
+                    
+            else:
+                self.get_logger().warn("机械臂连接不可用，跳过夹爪操作")
+                    
         except Exception as e:
-            self.get_logger().error(f"关闭时机械臂操作异常: {e}")
+            self.get_logger().error(f"关闭时夹爪操作异常: {e}")
 
         # 断开机械臂连接
         try:
@@ -636,20 +644,27 @@ class AutoGraspSystem(Node):
 
         self.get_logger().info("自动抓取系统已关闭")
 
-
 def main(args=None):
     """主函数"""
     rclpy.init(args=args)
 
     auto_grasp_system = None
+    shutdown_initiated = False
 
     def signal_handler(signum, frame):
         """信号处理器"""
+        nonlocal shutdown_initiated
+        if shutdown_initiated:
+            return
+        shutdown_initiated = True
+        
         print("\n接收到退出信号，正在安全关闭...")
         if auto_grasp_system:
             auto_grasp_system.shutdown_system()
-        rclpy.shutdown()
-        sys.exit(0)
+        
+        # 不调用sys.exit()，而是让程序自然退出
+        if rclpy.ok():
+            rclpy.shutdown()
 
     # 注册信号处理器
     signal.signal(signal.SIGINT, signal_handler)
@@ -668,10 +683,17 @@ def main(args=None):
         print(f"程序发生错误: {e}")
     finally:
         # 清理资源
-        if auto_grasp_system:
+        if auto_grasp_system and not shutdown_initiated:
             auto_grasp_system.shutdown_system()
-            auto_grasp_system.destroy_node()
-        rclpy.shutdown()
+        
+        if auto_grasp_system:
+            try:
+                auto_grasp_system.destroy_node()
+            except:
+                pass
+        
+        if rclpy.ok():
+            rclpy.shutdown()
 
 if __name__ == "__main__":
     main()

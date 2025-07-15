@@ -5,6 +5,9 @@ object_position_stability_required_time: 1
 
 timestamp_timeout: 2
 
+# 预抓取姿态相对抓取姿态的抬高程度
+pregrasp_height: 0.1
+
 # xuanya/graspable_chassis_stop话题消息为Ture后，等待多久后再执行抓取
 wait_for_graspable_chassis_stop_time: 2
 
