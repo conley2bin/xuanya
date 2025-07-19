@@ -352,6 +352,7 @@ class AutoGraspSystem(Node):
                 # 等待底盘停止信号
                 with self.chassis_stop_lock:
                     if not self.chassis_stop_signal:
+                        self.get_logger().info("等待底盘停止信号...")
                         time.sleep(0.1)
                         continue
 
@@ -519,7 +520,7 @@ class AutoGraspSystem(Node):
             yaw = math.atan2(target_position[1], target_position[0])
 
             # 尝试不同的pitch角度，从90度开始降低
-            for pitch_deg in range(90, -1, -5):  # 90°, 85°, 80°, ..., 0°
+            for pitch_deg in range(120, -1, -3):  # 90°, 85°, 80°, ..., 0°
                 pitch = math.radians(pitch_deg)
                 roll = 0.0  # 翻滚角为0
 

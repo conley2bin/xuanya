@@ -30,8 +30,8 @@ class GraspObjectPublisher(Node):
 
         # 预定义的抓取对象位置
         self.grasp_objects_data = {
-            "Red": {"position": [0.0, 0.4, 0.0]},
-            "Orangde": {"position": [0.0, 0.2, 0.2]},
+            "Red": {"position": [0.2, 0.0, 0.0]},
+            # "Orangde": {"position": [0.0, 0.2, 0.2]},
             # "Yellow": {"position": [-0.05, -0.1, 0.1]},
             # "Green": {"position": [-0.2, -0.2, 0.1]},
             # "Blue": {"position": [0.1, -0.1, 0.2]},
