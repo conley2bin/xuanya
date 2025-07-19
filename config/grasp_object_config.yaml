@@ -11,9 +11,9 @@ pregrasp_height: 0.1
 # xuanya/graspable_chassis_stop话题消息为Ture后，等待多久后再执行抓取
 wait_for_graspable_chassis_stop_time: 2
 
-default_joint_rad: [0, 0, 0, 0, 0, 0]
+default_joint_rad: [0.0, 0.0, 0.7363107781851078, -0.010737865515199488, -1.576932249946439, 0.0046019423636569235]
 
-release_joint_rad: [3.14, 0, 0, 0, 0, 0]
+release_joint_rad: [3.14, 0.0, 0.7363107781851078, -0.010737865515199488, -1.576932249946439, 0.0046019423636569235]
 
 
 # chassis_related/graspable_chassis_stop.py调用：

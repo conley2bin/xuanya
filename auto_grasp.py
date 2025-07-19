@@ -61,6 +61,11 @@ class AutoGraspSystem(Node):
         self.chassis_stop_signal = False
         self.chassis_stop_lock = Lock()
 
+        # 话题超时监控
+        self.last_object_message_time = 0.0
+        self.object_message_timeout = 3.0  # 3秒超时
+        self.last_object_message_lock = Lock()
+
         # 系统状态
         self.grasp_thread = None
         self.shutdown_flag = False
@@ -87,6 +92,12 @@ class AutoGraspSystem(Node):
             qos_profile,
         )
 
+        # 创建定时器来监控话题超时
+        self.timeout_timer = self.create_timer(
+            0.5,  # 每0.5秒检查一次
+            self.check_message_timeout
+        )
+
         # 连接机械臂
         if self.arm_controller.connect():
             self.get_logger().info("机械臂连接成功")
@@ -101,6 +112,7 @@ class AutoGraspSystem(Node):
         self.get_logger().info(f"监控对象: {self.grasp_objects}")
         self.get_logger().info(f"位置稳定时间要求: {self.position_stability_time}s")
         self.get_logger().info(f"时间戳超时阈值: {self.timestamp_timeout}s")
+        self.get_logger().info(f"话题消息超时阈值: {self.object_message_timeout}s")
 
     def load_configs(self):
         """加载配置文件"""
@@ -147,12 +159,49 @@ class AutoGraspSystem(Node):
             self.get_logger().error(f"加载抓取对象配置失败: {e}")
             sys.exit(1)
 
+    def check_message_timeout(self):
+        """检查话题消息是否超时"""
+        try:
+            current_time = time.time()
+            
+            with self.last_object_message_lock:
+                # 如果从未收到过消息，不进行超时检查
+                if self.last_object_message_time == 0.0:
+                    return
+                
+                # 检查是否超时
+                time_since_last_message = current_time - self.last_object_message_time
+                
+                if time_since_last_message > self.object_message_timeout:
+                    # 清空可抓取对象字典
+                    objects_cleared = False
+                    with self.graspable_objects_lock:
+                        if self.graspable_objects:
+                            self.graspable_objects.clear()
+                            objects_cleared = True
+                    
+                    if objects_cleared:
+                        self.get_logger().info(
+                            f"话题消息超时({time_since_last_message:.1f}s > {self.object_message_timeout}s)，"
+                            "已清空可抓取对象字典"
+                        )
+                    
+                    # 重置时间戳，避免重复日志
+                    self.last_object_message_time = 0.0
+                    
+        except Exception as e:
+            self.get_logger().error(f"检查消息超时时发生错误: {e}")
+
     def object_callback(self, msg):
         """处理抓取对象消息"""
         try:
+            # 更新最后收到消息的时间
+            current_time = time.time()
+            with self.last_object_message_lock:
+                self.last_object_message_time = current_time
+
             # 解析JSON消息
             data = json.loads(msg.data)
-            current_time = time.time()
 
             # 处理每个对象
             for obj_name, obj_data in data.items():
@@ -196,9 +245,9 @@ class AutoGraspSystem(Node):
                         # 更新可抓取对象列表
                         with self.graspable_objects_lock:
                             self.graspable_objects[obj_name] = position[:3]
-                        self.get_logger().info(
-                            f"对象 {obj_name} 可抓取: {position[:3]}"
-                        )
+                        # self.get_logger().info(
+                        #     f"对象 {obj_name} 可抓取: {position[:3]}"
+                        # )
                     else:
                         # 移除不在工作空间的对象
                         with self.graspable_objects_lock:
@@ -438,20 +487,20 @@ class AutoGraspSystem(Node):
             return False
 
     def move_to_default_pose(self):
-        """移动到默认位姿（逆序：joint6→joint5→...→joint1）"""
+        """移动到默认位姿（顺序：joint0→joint1→...→joint5）"""
         try:
             current_angles = self.arm_controller.read_joint_angles()
             if current_angles is None:
                 self.get_logger().error("无法读取当前关节角度")
                 return False
 
-            # 逆序移动关节
-            for i in range(5, -1, -1):  # 从joint6到joint1
+            # 顺序移动关节（从索引0到索引5）
+            for i in range(6):  # 0, 1, 2, 3, 4, 5
                 target_angles = current_angles.copy()
                 target_angles[i] = self.default_joint_rad[i]
 
                 if not self.set_joint_angles_with_retry(
-                    target_angles, context=f"移动关节{i}到默认位置"
+                    target_angles, context=f"移动关节{i+1}到默认位置"  # 显示为joint1到joint6
                 ):
                     return False
 
@@ -658,13 +707,9 @@ def main(args=None):
             return
         shutdown_initiated = True
         
-        print("\n接收到退出信号，正在安全关闭...")
+        print(f"\n接收到退出信号({signum})，正在安全关闭...")
         if auto_grasp_system:
             auto_grasp_system.shutdown_system()
-        
-        # 不调用sys.exit()，而是让程序自然退出
-        if rclpy.ok():
-            rclpy.shutdown()
 
     # 注册信号处理器
     signal.signal(signal.SIGINT, signal_handler)
@@ -673,9 +718,21 @@ def main(args=None):
     try:
         # 创建自动抓取系统
         auto_grasp_system = AutoGraspSystem()
+        auto_grasp_system.get_logger().info("自动抓取系统启动完成，等待消息...")
 
-        # 运行系统
-        rclpy.spin(auto_grasp_system)
+        # 使用循环和 spin_once 替代 spin
+        loop_count = 0
+        while rclpy.ok() and not shutdown_initiated:
+            rclpy.spin_once(auto_grasp_system, timeout_sec=0.1)
+            
+            # 每10秒输出一次状态信息
+            loop_count += 1
+            if loop_count % 100 == 0:  # 0.1 * 100 = 10秒
+                auto_grasp_system.get_logger().info(
+                    f"可抓取对象: {auto_grasp_system.graspable_objects}"
+                )
+            
+            time.sleep(0.01)  # 避免过度占用CPU
 
     except KeyboardInterrupt:
         print("程序被用户中断")
@@ -694,6 +751,8 @@ def main(args=None):
         
         if rclpy.ok():
             rclpy.shutdown()
+        
+        print("程序已完全退出")
 
 if __name__ == "__main__":
     main()
