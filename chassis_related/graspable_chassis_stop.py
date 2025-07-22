@@ -234,6 +234,10 @@ class GraspableChassisStop(Node):
         """
         x, y, z = position
 
+        # 首先检查软限制
+        if not self.check_soft_limits(position):
+            return False
+
         # 计算极坐标
         polar_radius = np.sqrt(x**2 + y**2)
         angle = np.arctan2(y, x)
@@ -253,6 +257,45 @@ class GraspableChassisStop(Node):
                         return True
 
         return False
+
+    def check_soft_limits(self, position):
+        """检查位置是否满足软限制要求"""
+        x, y, z = position
+        
+        try:
+            soft_limits = self.workspace_config.get("soft_limits", {})
+            
+            # 检查球形禁止区域
+            sphere_exclusion = soft_limits.get("sphere_exclusion", {})
+            if sphere_exclusion.get("enabled", False):
+                center = sphere_exclusion.get("center", [0.0, 0.0, 0.0])
+                radius = sphere_exclusion.get("radius", 0.2)
+                
+                # 计算到球心的距离
+                distance = np.sqrt((x - center[0])**2 + (y - center[1])**2 + (z - center[2])**2)
+                if distance < radius:
+                    self.get_logger().debug(f"位置 {position} 在球形禁止区域内")
+                    return False
+            
+            # 检查矩形禁止区域
+            rectangular_exclusion = soft_limits.get("rectangular_exclusion", {})
+            if rectangular_exclusion.get("enabled", False):
+                bounds = rectangular_exclusion.get("bounds", {})
+                x_range = bounds.get("x_range", [-0.1, 0.1])
+                y_range = bounds.get("y_range", [-0.1, 0.1])
+                z_range = bounds.get("z_range", [-0.1, 0.1])
+                
+                if (x_range[0] <= x <= x_range[1] and 
+                    y_range[0] <= y <= y_range[1] and 
+                    z_range[0] <= z <= z_range[1]):
+                    self.get_logger().debug(f"位置 {position} 在矩形禁止区域内")
+                    return False
+            
+            return True
+            
+        except Exception as e:
+            self.get_logger().error(f"检查软限制时发生错误: {e}")
+            return False  # 如果检查失败，默认失败
 
     def check_workspace_occupation(self):
         """检查是否有对象在工作空间内"""

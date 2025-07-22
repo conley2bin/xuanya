@@ -319,6 +319,10 @@ class AutoGraspSystem(Node):
         """检查点是否在工作空间内"""
         x, y, z = position
 
+        # 首先检查软限制
+        if not self.check_soft_limits(position):
+            return False
+
         # 计算极坐标
         polar_radius = np.sqrt(x**2 + y**2)
         angle = np.arctan2(y, x)
@@ -338,6 +342,45 @@ class AutoGraspSystem(Node):
                         return True
 
         return False
+
+    def check_soft_limits(self, position):
+        """检查位置是否满足软限制要求"""
+        x, y, z = position
+        
+        try:
+            soft_limits = self.workspace_config.get("soft_limits", {})
+            
+            # 检查球形禁止区域
+            sphere_exclusion = soft_limits.get("sphere_exclusion", {})
+            if sphere_exclusion.get("enabled", False):
+                center = sphere_exclusion.get("center", [0.0, 0.0, 0.0])
+                radius = sphere_exclusion.get("radius", 0.2)
+                
+                # 计算到球心的距离
+                distance = np.sqrt((x - center[0])**2 + (y - center[1])**2 + (z - center[2])**2)
+                if distance < radius:
+                    self.get_logger().debug(f"位置 {position} 在球形禁止区域内")
+                    return False
+            
+            # 检查矩形禁止区域
+            rectangular_exclusion = soft_limits.get("rectangular_exclusion", {})
+            if rectangular_exclusion.get("enabled", False):
+                bounds = rectangular_exclusion.get("bounds", {})
+                x_range = bounds.get("x_range", [-0.1, 0.1])
+                y_range = bounds.get("y_range", [-0.1, 0.1])
+                z_range = bounds.get("z_range", [-0.1, 0.1])
+                
+                if (x_range[0] <= x <= x_range[1] and 
+                    y_range[0] <= y <= y_range[1] and 
+                    z_range[0] <= z <= z_range[1]):
+                    self.get_logger().debug(f"位置 {position} 在矩形禁止区域内")
+                    return False
+            
+            return True
+            
+        except Exception as e:
+            self.get_logger().warn(f"检查软限制时发生错误: {e}")
+            return False  # 如果检查失败，默认失败
 
     def start_grasp_task(self):
         """启动抓取任务线程"""
@@ -482,6 +525,8 @@ class AutoGraspSystem(Node):
                 0 * self.arm_controller.DEG_TO_RAD, context="夹爪松开"
             ):
                 return False
+            
+            return True
 
         except Exception as e:
             self.get_logger().error(f"抓取过程中发生错误: {e}")
@@ -519,8 +564,8 @@ class AutoGraspSystem(Node):
             # 计算yaw角（从x轴正方向到目标点的角度）
             yaw = math.atan2(target_position[1], target_position[0])
 
-            # 尝试不同的pitch角度，从90度开始降低
-            for pitch_deg in range(120, -1, -3):  # 90°, 85°, 80°, ..., 0°
+            # 尝试不同的pitch角度
+            for pitch_deg in range(180, -60, -3):
                 pitch = math.radians(pitch_deg)
                 roll = 0.0  # 翻滚角为0
 

@@ -147,6 +147,23 @@ workspace_height_intervals:
     polar_radius: 0.23
     angle_range: [-3.14159, 3.14159]
 
+# 软限制配置
+soft_limits:
+  # 球形禁止区域：以底盘原点为球心的禁止区域
+  sphere_exclusion:
+    enabled: true
+    center: [0.0, 0.0, 0.0]  # 球心坐标 [x, y, z]
+    radius: 0.15               # 球半径 (m)
+    description: "防止机械臂自碰撞的球形禁止区域"
+  
+  rectangular_exclusion:
+    enabled: true
+    bounds:
+      x_range: [-0.4, 0.1]   # X轴范围
+      y_range: [-0.2, 0.2]   # Y轴范围  
+      z_range: [-0.3, 0.0]   # Z轴范围
+    description: "底盘小车禁止区域"
+
 # 工作空间配置说明
 workspace_config:
   description: "Alicia Duo机械臂工作空间高度区间配置"
@@ -157,3 +174,4 @@ workspace_config:
   total_height_range: [-0.40, 0.71]
   max_polar_radius: 0.56
   pi_value: 3.14159
+  soft_limits_enabled: true  # 是否启用软限制
