@@ -113,6 +113,7 @@ class AutoGraspSystem(Node):
         self.get_logger().info(f"位置稳定时间要求: {self.position_stability_time}s")
         self.get_logger().info(f"时间戳超时阈值: {self.timestamp_timeout}s")
         self.get_logger().info(f"话题消息超时阈值: {self.object_message_timeout}s")
+        self.get_logger().info(f"相机位姿: {self.camera_position}, {self.camera_orientation}")
 
     def load_configs(self):
         """加载配置文件"""
@@ -154,10 +155,42 @@ class AutoGraspSystem(Node):
                 "release_joint_rad", [3.14, 0, 0, 0, 0, 0]
             )
 
+            # 加载相机位姿配置
+            camera_pose = self.grasp_config.get("camera_pose", {})
+            self.camera_position = np.array(camera_pose.get("position", [0.077, 0.0, 0.035]))
+            self.camera_orientation = np.array(camera_pose.get("orientation", [0.0, 0.0, 0.0, 1.0]))
+
+            # 保证夹爪末端抓取的偏移量
+            self.gripper_offset = self.grasp_config.get("gripper_offset", [0.0, 0.0, 0.015])
+
             self.get_logger().info(f"抓取对象配置加载成功: {self.grasp_config_path}")
         except Exception as e:
             self.get_logger().error(f"加载抓取对象配置失败: {e}")
             sys.exit(1)
+
+    def transform_camera_to_base(self, camera_position):
+        """
+        将相机坐标系下的位置转换为底盘坐标系下的位置
+        
+        Args:
+            camera_position: 相机坐标系下的位置 [x, y, z]
+            
+        Returns:
+            base_position: 底盘坐标系下的位置 [x, y, z]
+        """
+        try:
+            # 将相机坐标转换为numpy数组
+            camera_pos = np.array(camera_position[:3])
+            
+            # 简化处理：假设相机只有平移，没有旋转
+            # 如果相机有旋转，需要根据四元数进行旋转变换
+            base_position = camera_pos + self.camera_position
+            
+            return base_position.tolist()
+            
+        except Exception as e:
+            self.get_logger().error(f"坐标转换失败: {e}")
+            return camera_position[:3]  # 转换失败时返回原坐标
 
     def check_message_timeout(self):
         """检查话题消息是否超时"""
@@ -212,12 +245,17 @@ class AutoGraspSystem(Node):
                 ):
                     continue
 
-                position = obj_data["position"]
+                camera_position = obj_data["position"]
                 timestamp = obj_data["timestamp"]
 
                 # 检查位置数据格式
-                if not isinstance(position, list) or len(position) < 3:
+                if not isinstance(camera_position, list) or len(camera_position) < 3:
                     continue
+
+                # 将相机坐标转换为底盘坐标
+                base_position = self.transform_camera_to_base(camera_position)
+                # 添加夹爪偏移量
+                base_position = (np.array(base_position) + np.array(self.gripper_offset)).tolist()
 
                 # 检查时间戳是否超时
                 time_diff = current_time - timestamp
@@ -235,19 +273,16 @@ class AutoGraspSystem(Node):
                 if obj_name not in self.grasp_objects:
                     continue
 
-                # 更新位置历史
-                self.update_position_history(obj_name, position[:3], timestamp)
+                # 更新位置历史（使用底盘坐标系位置）
+                self.update_position_history(obj_name, base_position, timestamp)
 
                 # 检查位置稳定性
                 if self.is_position_stable(obj_name):
                     # 检查是否在工作空间内
-                    if self.point_in_workspace(position[:3]):
+                    if self.point_in_workspace(base_position):
                         # 更新可抓取对象列表
                         with self.graspable_objects_lock:
-                            self.graspable_objects[obj_name] = position[:3]
-                        # self.get_logger().info(
-                        #     f"对象 {obj_name} 可抓取: {position[:3]}"
-                        # )
+                            self.graspable_objects[obj_name] = base_position
                     else:
                         # 移除不在工作空间的对象
                         with self.graspable_objects_lock:

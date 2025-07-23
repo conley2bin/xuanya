@@ -53,6 +53,14 @@ class GraspableChassisStop(Node):
             "no_grasp_objects_timeout", 1.5
         )
 
+        # 加载相机位姿配置
+        camera_pose = self.grasp_config.get("camera_pose", {})
+        self.camera_position = np.array(camera_pose.get("position", [0.077, 0.0, 0.035]))
+        self.camera_orientation = np.array(camera_pose.get("orientation", [0.0, 0.0, 0.0, 1.0]))
+
+        # 保证夹爪末端抓取的偏移量
+        self.gripper_offset = self.grasp_config.get("gripper_offset", [0.0, 0.0, 0.015])
+
         # 当前检测到的有效对象信息
         self.current_valid_objects = {}
         self.objects_lock = Lock()
@@ -88,9 +96,40 @@ class GraspableChassisStop(Node):
 
         self.get_logger().info("机械臂工作空间监控器已启动")
         self.get_logger().info(f"监控对象: {self.grasp_objects}")
-        self.get_logger().info(f"工作空间配置: {len(self.workspace_config.get('workspace_height_intervals', []))} 个高度区间")
+        self.get_logger().info(
+            f"工作空间配置: {len(self.workspace_config.get('workspace_height_intervals', []))} 个高度区间"
+        )
         self.get_logger().info(f"时间戳超时阈值: {self.timestamp_timeout} 秒")
-        self.get_logger().info(f"没有抓取对象超时阈值: {self.no_grasp_objects_timeout} 秒")
+        self.get_logger().info(
+            f"没有抓取对象超时阈值: {self.no_grasp_objects_timeout} 秒"
+        )
+        self.get_logger().info(
+            f"相机位姿: {self.camera_position}, {self.camera_orientation}"
+        )
+
+    def transform_camera_to_base(self, camera_position):
+        """
+        将相机坐标系下的位置转换为底盘坐标系下的位置
+
+        Args:
+            camera_position: 相机坐标系下的位置 [x, y, z]
+
+        Returns:
+            base_position: 底盘坐标系下的位置 [x, y, z]
+        """
+        try:
+            # 将相机坐标转换为numpy数组
+            camera_pos = np.array(camera_position[:3])
+
+            # 简化处理：假设相机只有平移，没有旋转
+            # 如果相机有旋转，需要根据四元数进行旋转变换
+            base_position = camera_pos + self.camera_position
+
+            return base_position.tolist()
+
+        except Exception as e:
+            self.get_logger().error(f"坐标转换失败: {e}")
+            return camera_position[:3]  # 转换失败时返回原坐标
 
     def load_workspace_config(self, workspace_config_path):
         """加载工作空间配置文件"""
@@ -131,6 +170,10 @@ class GraspableChassisStop(Node):
                 "grasp_objects": ["Red", "Orange", "Yellow", "Green", "Blue", "Purple"],
                 "timestamp_timeout": 2.0,
                 "no_grasp_objects_timeout": 2.0,
+                "camera_pose": {
+                    "position": [0.077, 0.0, 0.035],
+                    "orientation": [0.0, 0.0, 0.0, 1.0],
+                },
             }
             self.get_logger().warn(f"使用默认抓取对象配置: {default_config}")
             return default_config
@@ -140,7 +183,6 @@ class GraspableChassisStop(Node):
         except Exception as e:
             self.get_logger().error(f"加载抓取对象配置文件时发生错误: {e}")
             sys.exit(1)
-
     def object_callback(self, msg):
         """处理抓取对象消息"""
         try:
@@ -161,26 +203,31 @@ class GraspableChassisStop(Node):
                         and "position" in obj_data
                         and "timestamp" in obj_data
                     ):
-                        position = obj_data["position"]
+                        camera_position = obj_data["position"]
                         timestamp = obj_data["timestamp"]
 
                         # 检查位置数据格式
-                        if isinstance(position, list) and len(position) >= 3:
+                        if isinstance(camera_position, list) and len(camera_position) >= 3:
                             # 首先检查时间戳是否超时
                             time_diff = current_time - timestamp
 
                             if time_diff <= self.timestamp_timeout:
                                 # 时间戳有效，再检查对象是否在监控列表中
                                 if obj_name in self.grasp_objects:
+                                    # 将相机坐标转换为底盘坐标
+                                    base_position = self.transform_camera_to_base(camera_position)
+                                    # 确保底盘坐标系位置加上夹爪偏移量
+                                    base_position = (np.array(base_position) + np.array(self.gripper_offset)).tolist()
+                                    
                                     # 对象在监控列表中且时间戳有效，保存对象信息
                                     self.current_valid_objects[obj_name] = {
-                                        "position": position[:3],  # 取前3个坐标
+                                        "position": base_position,  # 使用底盘坐标系位置
                                         "timestamp": timestamp,
                                         "time_diff": time_diff,
                                     }
                                     has_valid_grasp_objects = True
                                     self.get_logger().debug(
-                                        f"更新对象 {obj_name}: {position[:3]}, 时间差: {time_diff:.3f}s"
+                                        f"更新对象 {obj_name}: 相机坐标{camera_position[:3]} -> 底盘坐标{base_position}, 时间差: {time_diff:.3f}s"
                                     )
                                 else:
                                     # 对象不在监控列表中
@@ -194,7 +241,7 @@ class GraspableChassisStop(Node):
                                 )
                         else:
                             self.get_logger().warn(
-                                f"对象 {obj_name} 位置数据格式不正确: {position}"
+                                f"对象 {obj_name} 位置数据格式不正确: {camera_position}"
                             )
                     else:
                         self.get_logger().warn(
