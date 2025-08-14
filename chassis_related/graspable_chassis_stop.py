@@ -71,7 +71,7 @@ class GraspableChassisStop(Node):
         self.objects_in_workspace_list = []
         self.workspace_status_lock = Lock()
 
-        # 新增：追踪没有抓取对象的时间
+        # 追踪没有抓取对象的时间
         self.last_grasp_object_time = time.time()  # 上次检测到抓取对象的时间
         self.no_grasp_objects_timer_lock = Lock()
 
@@ -110,26 +110,70 @@ class GraspableChassisStop(Node):
     def transform_camera_to_base(self, camera_position):
         """
         将相机坐标系下的位置转换为底盘坐标系下的位置
-
+        
         Args:
             camera_position: 相机坐标系下的位置 [x, y, z]
-
+            
         Returns:
             base_position: 底盘坐标系下的位置 [x, y, z]
         """
         try:
             # 将相机坐标转换为numpy数组
             camera_pos = np.array(camera_position[:3])
-
-            # 简化处理：假设相机只有平移，没有旋转
-            # 如果相机有旋转，需要根据四元数进行旋转变换
-            base_position = camera_pos + self.camera_position
-
+            
+            # 使用四元数进行旋转变换
+            rotated_pos = self.quaternion_rotate_point(camera_pos, self.camera_orientation)
+            
+            # 平移：先旋转，再平移
+            base_position = rotated_pos + self.camera_position
+            
             return base_position.tolist()
-
+            
         except Exception as e:
             self.get_logger().error(f"坐标转换失败: {e}")
             return camera_position[:3]  # 转换失败时返回原坐标
+
+    def quaternion_rotate_point(self, point, quaternion):
+        """
+        使用四元数旋转点
+        
+        Args:
+            point: 3D点 [x, y, z]
+            quaternion: 四元数 [x, y, z, w]
+            
+        Returns:
+            rotated_point: 旋转后的3D点 [x, y, z]
+        """
+        # 四元数 [x, y, z, w]
+        qx, qy, qz, qw = quaternion
+        
+        # 点坐标
+        px, py, pz = point
+        
+        # 使用四元数旋转公式: v' = v + 2 * cross(q_vec, cross(q_vec, v) + q_w * v)
+        # 其中 q_vec = [qx, qy, qz]
+        
+        # 计算 cross(q_vec, v)
+        cross1_x = qy * pz - qz * py
+        cross1_y = qz * px - qx * pz
+        cross1_z = qx * py - qy * px
+        
+        # 计算 cross(q_vec, v) + q_w * v
+        temp_x = cross1_x + qw * px
+        temp_y = cross1_y + qw * py
+        temp_z = cross1_z + qw * pz
+        
+        # 计算 cross(q_vec, temp)
+        cross2_x = qy * temp_z - qz * temp_y
+        cross2_y = qz * temp_x - qx * temp_z
+        cross2_z = qx * temp_y - qy * temp_x
+        
+        # 最终结果: v' = v + 2 * cross2
+        rotated_x = px + 2 * cross2_x
+        rotated_y = py + 2 * cross2_y
+        rotated_z = pz + 2 * cross2_z
+        
+        return np.array([rotated_x, rotated_y, rotated_z])
 
     def load_workspace_config(self, workspace_config_path):
         """加载工作空间配置文件"""
@@ -183,12 +227,33 @@ class GraspableChassisStop(Node):
         except Exception as e:
             self.get_logger().error(f"加载抓取对象配置文件时发生错误: {e}")
             sys.exit(1)
+
     def object_callback(self, msg):
         """处理抓取对象消息"""
         try:
             # 解析JSON消息
             data = json.loads(msg.data)
             current_time = time.time()
+            
+            # 检查是否为null（相机未识别到任何对象）
+            if data is None:
+                self.get_logger().warn("相机未识别到任何对象")
+                
+                # 清空当前有效对象
+                with self.objects_lock:
+                    self.current_valid_objects = {}
+                
+                # 更新没有抓取对象的计时器
+                with self.no_grasp_objects_timer_lock:
+                    no_grasp_duration = current_time - self.last_grasp_object_time
+                    self.get_logger().debug(
+                        f"没有有效抓取对象持续时间: {no_grasp_duration:.3f}s / {self.no_grasp_objects_timeout}s"
+                    )
+                
+                # 检查工作空间（会清空所有工作空间内的对象）
+                self.check_workspace_occupation()
+                return
+            
             has_valid_grasp_objects = False  # 追踪是否有有效的抓取对象
 
             # 更新对象信息
@@ -415,7 +480,7 @@ class GraspableChassisStop(Node):
         if no_grasp_timeout_exceeded:
             # 没有抓取对象超时，强制发布False
             stop_msg.data = False
-            self.get_logger().info(
+            self.get_logger().debug(
                 f"没有抓取对象超时({no_grasp_duration:.3f}s > {self.no_grasp_objects_timeout}s)，发布停止信号: False"
             )
         else:

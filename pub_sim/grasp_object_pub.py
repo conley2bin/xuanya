@@ -26,12 +26,12 @@ class GraspObjectPublisher(Node):
         )
 
         # 创建定时器
-        self.timer = self.create_timer(1 / 50, self.publish_grasp_objects)
+        self.timer = self.create_timer(1 / 10, self.publish_grasp_objects)
 
-        # 预定义的抓取对象位置
+        # 预定义的抓取对象位置，下面都是在camera坐标系下的位置
         self.grasp_objects_data = {
-            "Red": {"position": [0.15 - 0.077, 0.0, 0.0 -0.035]},
-            # "Orangde": {"position": [0.0, 0.2, 0.2]},
+            "Orange": {"position": [0.1, -0.05, 0.2]},
+            # "Red": {"position": [0.15 - 0.09, 0.0, 0.0 -0.02]},
             # "Yellow": {"position": [-0.05, -0.1, 0.1]},
             # "Green": {"position": [-0.2, -0.2, 0.1]},
             # "Blue": {"position": [0.1, -0.1, 0.2]},

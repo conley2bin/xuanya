@@ -1,15 +1,19 @@
 # auto_grasp.py调用：
 grasp_objects: ['Red', 'Orange', 'Yellow', 'Green', 'Blue', 'Purple']
 
-object_position_stability_required_time: 1
+# 抓取对象位置需要稳定的时间(s)，如果太短外加/camera/target_object话题消息发布频率慢的话，可能会导致只有一个参考点无法判断位置稳定性
+object_position_stability_required_time: 0.1
+# 判断抓取对象位置稳定的最小容忍量（m）
+object_position_stability_tolerance: 0.02
 
+# 话题消息时间戳过期阈值(s)
 timestamp_timeout: 2
 
-# 预抓取姿态相对抓取姿态的抬高程度
+# 预抓取姿态相对抓取姿态的抬高程度(m)
 pregrasp_height: 0.1
 
-# xuanya/graspable_chassis_stop话题消息为Ture后，等待多久后再执行抓取
-wait_for_graspable_chassis_stop_time: 1
+# xuanya/graspable_chassis_stop话题消息为Ture后，等待多久后再执行抓取(s)
+wait_for_graspable_chassis_stop_time: 0.5
 
 default_joint_rad: [0.0, 0.0, 0.7363107781851078, -0.010737865515199488, -1.576932249946439, 0.0046019423636569235]
 
@@ -17,8 +21,8 @@ release_joint_rad: [3.14, 0.0, 0.7363107781851078, -0.010737865515199488, -1.576
 
 # camera在底盘坐标系下的位姿
 camera_pose:
-  position: [0.077, 0.0, 0.035]
-  orientation: [0.0, 0.0, 0.0, 1.0]
+  position: [0.085, 0.0, 0.02]
+  orientation: [0.5, -0.5, 0.5, -0.5]  # 四元数表示 [x, y, z, w]
 
 # 保证夹爪末端抓取的偏移量
 gripper_offset: [0.0, 0.0, 0.015]

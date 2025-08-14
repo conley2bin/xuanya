@@ -153,7 +153,7 @@ soft_limits:
   sphere_exclusion:
     enabled: true
     center: [0.0, 0.0, 0.0]  # 球心坐标 [x, y, z]
-    radius: 0.15               # 球半径 (m)
+    radius: 0.18               # 球半径 (m)
     description: "防止机械臂自碰撞的球形禁止区域"
   
   rectangular_exclusion:

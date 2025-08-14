@@ -111,6 +111,7 @@ class AutoGraspSystem(Node):
         self.get_logger().info("自动抓取系统已启动")
         self.get_logger().info(f"监控对象: {self.grasp_objects}")
         self.get_logger().info(f"位置稳定时间要求: {self.position_stability_time}s")
+        self.get_logger().info(f"位置稳定容忍量: {self.object_position_stability_tolerance}m")
         self.get_logger().info(f"时间戳超时阈值: {self.timestamp_timeout}s")
         self.get_logger().info(f"话题消息超时阈值: {self.object_message_timeout}s")
         self.get_logger().info(f"相机位姿: {self.camera_position}, {self.camera_orientation}")
@@ -138,6 +139,9 @@ class AutoGraspSystem(Node):
             )
             self.position_stability_time = self.grasp_config.get(
                 "object_position_stability_required_time", 1.0
+            )
+            self.object_position_stability_tolerance = self.grasp_config.get(
+                "object_position_stability_tolerance", 0.01
             )
             self.timestamp_timeout = self.grasp_config.get(
                 "timestamp_timeout", 2.0
@@ -182,15 +186,59 @@ class AutoGraspSystem(Node):
             # 将相机坐标转换为numpy数组
             camera_pos = np.array(camera_position[:3])
             
-            # 简化处理：假设相机只有平移，没有旋转
-            # 如果相机有旋转，需要根据四元数进行旋转变换
-            base_position = camera_pos + self.camera_position
+            # 使用四元数进行旋转变换
+            rotated_pos = self.quaternion_rotate_point(camera_pos, self.camera_orientation)
+            
+            # 平移：先旋转，再平移
+            base_position = rotated_pos + self.camera_position
             
             return base_position.tolist()
             
         except Exception as e:
             self.get_logger().error(f"坐标转换失败: {e}")
             return camera_position[:3]  # 转换失败时返回原坐标
+
+    def quaternion_rotate_point(self, point, quaternion):
+        """
+        使用四元数旋转点
+        
+        Args:
+            point: 3D点 [x, y, z]
+            quaternion: 四元数 [x, y, z, w]
+            
+        Returns:
+            rotated_point: 旋转后的3D点 [x, y, z]
+        """
+        # 四元数 [x, y, z, w]
+        qx, qy, qz, qw = quaternion
+        
+        # 点坐标
+        px, py, pz = point
+        
+        # 使用四元数旋转公式: v' = v + 2 * cross(q_vec, cross(q_vec, v) + q_w * v)
+        # 其中 q_vec = [qx, qy, qz]
+        
+        # 计算 cross(q_vec, v)
+        cross1_x = qy * pz - qz * py
+        cross1_y = qz * px - qx * pz
+        cross1_z = qx * py - qy * px
+        
+        # 计算 cross(q_vec, v) + q_w * v
+        temp_x = cross1_x + qw * px
+        temp_y = cross1_y + qw * py
+        temp_z = cross1_z + qw * pz
+        
+        # 计算 cross(q_vec, temp)
+        cross2_x = qy * temp_z - qz * temp_y
+        cross2_y = qz * temp_x - qx * temp_z
+        cross2_z = qx * temp_y - qy * temp_x
+        
+        # 最终结果: v' = v + 2 * cross2
+        rotated_x = px + 2 * cross2_x
+        rotated_y = py + 2 * cross2_y
+        rotated_z = pz + 2 * cross2_z
+        
+        return np.array([rotated_x, rotated_y, rotated_z])
 
     def check_message_timeout(self):
         """检查话题消息是否超时"""
@@ -235,6 +283,11 @@ class AutoGraspSystem(Node):
 
             # 解析JSON消息
             data = json.loads(msg.data)
+            
+            # 检查是否为null（相机未识别到任何对象）
+            if data is None:
+                self.get_logger().warn("相机未识别到任何对象")
+                return
 
             # 处理每个对象
             for obj_name, obj_data in data.items():
@@ -338,6 +391,7 @@ class AutoGraspSystem(Node):
                 if latest_time - ts <= self.position_stability_time
             ]
 
+            # 位置数量必须大于等于2，不然只有一个点无法判断稳定性
             if len(stable_positions) < 2:
                 return False
 
@@ -345,7 +399,7 @@ class AutoGraspSystem(Node):
             latest_pos = np.array(stable_positions[-1])
             for pos in stable_positions[:-1]:
                 distance = np.linalg.norm(np.array(pos) - latest_pos)
-                if distance > 0.01:  # 变化超过1cm
+                if distance > self.object_position_stability_tolerance:
                     return False
 
             return True
@@ -431,7 +485,7 @@ class AutoGraspSystem(Node):
                 with self.chassis_stop_lock:
                     if not self.chassis_stop_signal:
                         self.get_logger().info("等待底盘停止信号...")
-                        time.sleep(0.1)
+                        time.sleep(0.05)
                         continue
 
                 # 底盘停止信号为True，等待self.wait_chassis_stop_time秒
@@ -443,7 +497,7 @@ class AutoGraspSystem(Node):
                 # 检查是否有可抓取对象
                 with self.graspable_objects_lock:
                     if not self.graspable_objects:
-                        time.sleep(0.1)
+                        time.sleep(0.05)
                         continue
 
                     # 按配置文件中的顺序找到第一个可抓取的对象
@@ -458,13 +512,7 @@ class AutoGraspSystem(Node):
 
                     if target_obj_name is None:
                         self.get_logger().info("没有可抓取的对象，等待中...")
-                        time.sleep(0.1)
-                        continue
-
-                # 再次检查底盘停止信号
-                with self.chassis_stop_lock:
-                    if not self.chassis_stop_signal:
-                        self.get_logger().info("底盘停止信号变为False，停止抓取")
+                        time.sleep(0.05)
                         continue
 
                 self.get_logger().info(
