@@ -374,16 +374,23 @@ class AutoGraspSystem(Node):
             ]
 
     def is_position_stable(self, obj_name):
-        """检查对象位置是否稳定"""
+        """检查对象位置是否稳定
+        
+        优化版本：平衡快速响应和稳定性判断
+        - 时间窗口0.3秒，10Hz下可收集3-4个数据点
+        - 至少需要2个点进行基本稳定性判断
+        - 3个或更多点时进行更可靠的判断
+        """
         with self.position_history_lock:
             if obj_name not in self.object_position_history:
                 return False
 
             history = self.object_position_history[obj_name]
-            if len(history) < 2:
+            if len(history) < 1:
                 return False
 
-            # 检查在要求时间内的位置变化
+            # 获取时间窗口内的所有位置
+            # position_stability_time = 0.3秒（从配置文件加载）
             latest_time = history[-1][1]
             stable_positions = [
                 pos
@@ -391,17 +398,43 @@ class AutoGraspSystem(Node):
                 if latest_time - ts <= self.position_stability_time
             ]
 
-            # 位置数量必须大于等于2，不然只有一个点无法判断稳定性
+            # 需要至少2个数据点进行稳定性判断
             if len(stable_positions) < 2:
+                self.get_logger().debug(
+                    f"对象 {obj_name} 只有{len(stable_positions)}个位置点，需要至少2个点"
+                )
                 return False
 
-            # 计算位置变化
+            # 计算所有点的位置变化
             latest_pos = np.array(stable_positions[-1])
+            max_distance = 0
+            
+            # 检查所有历史点与最新点的距离
             for pos in stable_positions[:-1]:
                 distance = np.linalg.norm(np.array(pos) - latest_pos)
+                max_distance = max(max_distance, distance)
+                
                 if distance > self.object_position_stability_tolerance:
+                    self.get_logger().debug(
+                        f"对象 {obj_name} 位置变化 {distance:.3f}m > 容差 {self.object_position_stability_tolerance}m，不稳定"
+                    )
+                    return False
+            
+            # 额外检查：如果有3个或更多点，验证趋势稳定性
+            if len(stable_positions) >= 3:
+                # 计算位置的标准差，确保没有振荡
+                positions_array = np.array([stable_positions])
+                std_dev = np.std(positions_array, axis=0).max()
+                
+                if std_dev > self.object_position_stability_tolerance * 0.5:
+                    self.get_logger().debug(
+                        f"对象 {obj_name} 位置标准差 {std_dev:.3f}m 过大，可能在振荡"
+                    )
                     return False
 
+            self.get_logger().debug(
+                f"对象 {obj_name} 在{len(stable_positions)}个点内最大变化 {max_distance:.3f}m，判定为稳定"
+            )
             return True
 
     def point_in_workspace(self, position):
@@ -478,42 +511,52 @@ class AutoGraspSystem(Node):
         self.get_logger().info("抓取任务线程已启动")
 
     def grasp_task_loop(self):
-        """抓取任务主循环"""
+        """抓取任务主循环
+        
+        优化版本：减少循环延迟，提高响应速度
+        - 减少sleep时间从50ms到10ms
+        - 在等待底盘停止信号期间预先检查可抓取对象
+        """
         while not self.shutdown_flag:
             try:
-                # 等待底盘停止信号
-                with self.chassis_stop_lock:
-                    if not self.chassis_stop_signal:
-                        self.get_logger().info("等待底盘停止信号...")
-                        time.sleep(0.05)
-                        continue
-
-                # 底盘停止信号为True，等待self.wait_chassis_stop_time秒
-                self.get_logger().info(
-                    f"底盘停止信号为True，等待{self.wait_chassis_stop_time}秒后开始抓取..."
-                )
-                time.sleep(self.wait_chassis_stop_time)
-
-                # 检查是否有可抓取对象
+                # 优化：预先检查是否有可抓取对象（不等待底盘信号）
+                target_obj_name = None
+                target_obj_position = None
+                
                 with self.graspable_objects_lock:
-                    if not self.graspable_objects:
-                        time.sleep(0.05)
-                        continue
-
                     # 按配置文件中的顺序找到第一个可抓取的对象
-                    target_obj_name = None
-                    target_obj_position = None
-
                     for obj_name in self.grasp_objects:
                         if obj_name in self.graspable_objects:
                             target_obj_name = obj_name
                             target_obj_position = self.graspable_objects[obj_name]
                             break
-
-                    if target_obj_name is None:
-                        self.get_logger().info("没有可抓取的对象，等待中...")
-                        time.sleep(0.05)
+                
+                # 如果没有可抓取对象，快速循环
+                if target_obj_name is None:
+                    time.sleep(0.01)  # 优化：从50ms减少到10ms
+                    continue
+                
+                # 等待底盘停止信号
+                with self.chassis_stop_lock:
+                    if not self.chassis_stop_signal:
+                        self.get_logger().debug("等待底盘停止信号...")
+                        time.sleep(0.01)  # 优化：从50ms减少到10ms
                         continue
+
+                # 底盘停止信号为True，等待配置的时间
+                # 此时间已在配置文件中优化为0.1秒
+                self.get_logger().info(
+                    f"底盘停止信号为True，等待{self.wait_chassis_stop_time}秒后开始抓取..."
+                )
+                time.sleep(self.wait_chassis_stop_time)
+
+                # 再次确认对象仍然可抓取（防止在等待期间对象移动）
+                with self.graspable_objects_lock:
+                    if target_obj_name not in self.graspable_objects:
+                        self.get_logger().info(f"对象 {target_obj_name} 已不再可抓取")
+                        continue
+                    # 更新位置（可能有小幅变化）
+                    target_obj_position = self.graspable_objects[target_obj_name]
 
                 self.get_logger().info(
                     f"开始抓取对象: {target_obj_name} at {target_obj_position}"

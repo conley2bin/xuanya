@@ -2,7 +2,8 @@
 grasp_objects: ['Red', 'Orange', 'Yellow', 'Green', 'Blue', 'Purple']
 
 # 抓取对象位置需要稳定的时间(s)，如果太短外加/camera/target_object话题消息发布频率慢的话，可能会导致只有一个参考点无法判断位置稳定性
-object_position_stability_required_time: 0.1
+# 优化：从0.1秒增加到0.3秒，确保10Hz下能收集3-4个数据点进行稳定性判断
+object_position_stability_required_time: 0.3
 # 判断抓取对象位置稳定的最小容忍量（m）
 object_position_stability_tolerance: 0.02
 
@@ -13,7 +14,8 @@ timestamp_timeout: 2
 pregrasp_height: 0.1
 
 # xuanya/graspable_chassis_stop话题消息为Ture后，等待多久后再执行抓取(s)
-wait_for_graspable_chassis_stop_time: 0.5
+# 优化：减少等待时间以提升响应速度（从0.5秒减少到0.1秒）
+wait_for_graspable_chassis_stop_time: 0.1
 
 default_joint_rad: [0.0, 0.0, 0.7363107781851078, -0.010737865515199488, -1.576932249946439, 0.0046019423636569235]
 
