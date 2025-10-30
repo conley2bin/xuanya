@@ -30,7 +30,7 @@ class GraspObjectPublisher(Node):
 
         # 预定义的抓取对象位置，下面都是在camera坐标系下的位置
         self.grasp_objects_data = {
-            "Orange": {"position": [0.1, -0.05, 0.2]},
+            "Orange": {"position": [0.1, -0.1, 0.1]},
             # "Red": {"position": [0.15 - 0.09, 0.0, 0.0 -0.02]},
             # "Yellow": {"position": [-0.05, -0.1, 0.1]},
             # "Green": {"position": [-0.2, -0.2, 0.1]},

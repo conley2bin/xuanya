@@ -286,7 +286,7 @@ class AutoGraspSystem(Node):
             
             # 检查是否为null（相机未识别到任何对象）
             if data is None:
-                self.get_logger().warn("相机未识别到任何对象")
+                # self.get_logger().warn("相机未识别到任何对象")
                 return
 
             # 处理每个对象
